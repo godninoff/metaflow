@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/config/config.ts","./src/types/types.ts","./src/utils/utils.ts","./electron/types.d.ts"],"version":"5.9.3"}

@@ -1,0 +1,17 @@
+appId: com.metaflow.app
+productName: MetaFlow
+directories:
+  output: release
+files:
+  - "dist/**"
+  - "dist-electron/**"
+  - "package.json"
+asarUnpack:
+  - "node_modules/exiftool-vendored/**"
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: MetaFlow
