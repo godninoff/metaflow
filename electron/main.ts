@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
+import JSZip from "jszip";
 import { exiftool } from "exiftool-vendored";
 import { PDFDocument } from "pdf-lib";
 
@@ -9,6 +10,7 @@ type Rule = {
   action: "set" | "remove";
   tag: string;
   value?: string;
+  format?: string;
 };
 type PdfRequirements = {
   version?: string;
@@ -27,8 +29,106 @@ type Job = {
   outputDir: string;
   extensions: string[];
   pdfRequirements?: PdfRequirements;
+  utcOffset?: string;
 };
 let win: BrowserWindow;
+
+const DATE_TAGS = new Set([
+  "CreateDate",
+  "ModifyDate",
+  "DateTimeOriginal",
+  "LastPrinted",
+]);
+
+const offsetMinutes = (offset: string): number => {
+  const m = /^([+-])(\d{2}):?(\d{2})$/.exec(offset.trim());
+  return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 180;
+};
+
+const zonedDate = (
+  value: string | undefined,
+  offset: string,
+): string | null => {
+  const parsed = value ? new Date(value) : new Date();
+  if (Number.isNaN(parsed.getTime()) && value) return null;
+  const t = new Date(
+    (parsed.getTime() || Date.now()) + offsetMinutes(offset) * 60000,
+  );
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${t.getUTCFullYear()}:${p(t.getUTCMonth() + 1)}:${p(t.getUTCDate())} ${p(t.getUTCHours())}:${p(t.getUTCMinutes())}:${p(t.getUTCSeconds())}${offset}`;
+};
+
+const exifToIso = (value: string | null): string | null =>
+  value ? value.replace(/^(\d{4}):(\d{2}):(\d{2}) /, "$1-$2-$3T") : null;
+
+const escapeXml = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+const setXmlText = (xml: string, tag: string, value: string | null): string => {
+  const re = new RegExp(`(<${tag}(\\s[^>]*)?>)([\\s\\S]*?)(</${tag}>)`);
+  if (re.test(xml)) {
+    if (value === null) return xml.replace(re, "");
+    return xml.replace(re, `$1${value}$4`);
+  }
+  if (value === null) return xml;
+  const lastClose = xml.lastIndexOf("</");
+  if (lastClose === -1) return xml;
+  return `${xml.slice(0, lastClose)}  <${tag}>${value}</${tag}>\n${xml.slice(lastClose)}`;
+};
+
+const writeDocxMeta = async (
+  filePath: string,
+  args: Record<string, string | null>,
+) => {
+  const zip = await JSZip.loadAsync(await fs.readFile(filePath));
+  const coreFile = zip.file("docProps/core.xml");
+  if (coreFile) {
+    const entryDate = coreFile.date;
+    let core = await coreFile.async("string");
+    if ("Author" in args) {
+      const author = args.Author === null ? null : escapeXml(args.Author);
+      core = setXmlText(core, "dc:creator", author);
+    }
+    if ("CreateDate" in args)
+      core = setXmlText(core, "dcterms:created", args.CreateDate);
+    if ("ModifyDate" in args)
+      core = setXmlText(core, "dcterms:modified", args.ModifyDate);
+    if ("LastPrinted" in args)
+      core = setXmlText(core, "cp:lastPrinted", args.LastPrinted);
+    zip.file("docProps/core.xml", core, {
+      date: entryDate,
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 },
+    });
+  }
+  const appFile = zip.file("docProps/app.xml");
+  if (appFile && "Company" in args) {
+    const entryDate = appFile.date;
+    let appXml = await appFile.async("string");
+    appXml = setXmlText(
+      appXml,
+      "Company",
+      args.Company === null ? null : escapeXml(args.Company),
+    );
+    zip.file("docProps/app.xml", appXml, {
+      date: entryDate,
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 },
+    });
+  }
+  for (const name of Object.keys(zip.files))
+    if (zip.files[name].dir) zip.remove(name);
+  const buffer = await zip.generateAsync({
+    type: "nodebuffer",
+    compression: "DEFLATE",
+    compressionOptions: { level: 6 },
+  });
+  await fs.writeFile(filePath, buffer);
+};
 
 const dataPath = () => path.join(app.getPath("userData"), "metaflow-data.json");
 const readData = async () => {
@@ -63,11 +163,18 @@ const createWindow = () => {
 };
 const numericRequirement = (value?: string) =>
   value?.trim() ? Number(value) : undefined;
-const buildArgs = (rules: Rule[]): Record<string, string | null> => {
+const buildArgs = (
+  rules: Rule[],
+  offset: string,
+): Record<string, string | null> => {
   const args: Record<string, string | null> = {};
   for (const rule of rules) {
     if (!rule.tag.trim()) continue;
     const value = rule.action === "remove" ? null : (rule.value ?? "");
+    if (rule.action === "set" && DATE_TAGS.has(rule.tag)) {
+      args[rule.tag] = zonedDate(rule.value, offset);
+      continue;
+    }
     if (rule.tag === "Author") {
       args["Author"] = value;
       args["XMP-dc:Creator"] = value;
@@ -77,6 +184,7 @@ const buildArgs = (rules: Rule[]): Record<string, string | null> => {
       args[rule.tag] = value;
     }
   }
+  if (Object.keys(args).length) args["XMPToolkit"] = "";
   return args;
 };
 const setPdfVersion = async (filePath: string, version: string) => {
@@ -175,6 +283,7 @@ app.whenReady().then(() => {
             "tif",
             "tiff",
             "pdf",
+            "docx",
             "mp3",
             "flac",
             "wav",
@@ -211,7 +320,6 @@ app.whenReady().then(() => {
       status: "success" | "error";
       message?: string;
     }[] = [];
-    const args = buildArgs(payload.rules);
     for (const source of payload.paths) {
       try {
         const extension = path.extname(source).replace(/^\./, "").toLowerCase();
@@ -227,14 +335,42 @@ app.whenReady().then(() => {
           });
           continue;
         }
+        const fileRules = payload.rules.filter(
+          (r) => !r.format || r.format === extension,
+        );
+        const offset = payload.utcOffset || "+03:00";
+        const args = buildArgs(fileRules, offset);
         const base = path.basename(source, path.extname(source));
         const output = path.join(
           payload.outputDir,
           `${base}${payload.suffix || "_processed"}${path.extname(source)}`,
         );
         await fs.copyFile(source, output);
-        if (Object.keys(args).length)
+        if (extension === "docx" && fileRules.length) {
+          const docxArgs: Record<string, string | null> = {};
+          for (const rule of fileRules) {
+            if (!rule.tag.trim()) continue;
+            const raw =
+              rule.action === "set"
+                ? DATE_TAGS.has(rule.tag)
+                  ? exifToIso(zonedDate(rule.value, offset))
+                  : (rule.value ?? "")
+                : null;
+            if (rule.tag === "Author" || rule.tag === "Creator")
+              docxArgs.Author = raw;
+            else docxArgs[rule.tag] = raw;
+          }
+          await writeDocxMeta(output, docxArgs);
+        } else if (Object.keys(args).length) {
           await exiftool.write(output, args, ["-overwrite_original"]);
+        }
+        if (extension === "pdf" && Object.keys(args).length) {
+          const doc = await PDFDocument.load(await fs.readFile(output), {
+            ignoreEncryption: true,
+          });
+          await fs.writeFile(output, await doc.save());
+        }
+
         if (extension === "pdf" && payload.pdfRequirements) {
           const versionError = payload.pdfRequirements.version
             ? await setPdfVersion(output, payload.pdfRequirements.version)

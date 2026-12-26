@@ -27,6 +27,7 @@ const newConfig = (): Configuration => ({
   extensions: ["jpg", "jpeg", "png", "pdf"],
   rules: [],
   pdfRequirements: { ...pdfDefaults },
+  utcOffset: "+03:00",
   updatedAt: new Date().toISOString(),
 });
 
@@ -57,6 +58,7 @@ const App = () => {
           extensions: config.extensions || ["jpg", "jpeg", "png", "pdf"],
           rules: config.rules || [],
           pdfRequirements: { ...pdfDefaults, ...config.pdfRequirements },
+          utcOffset: config.utcOffset || "+03:00",
           updatedAt: config.updatedAt || new Date().toISOString(),
         })),
         history: (loaded.history || []).map((item) => ({
@@ -102,6 +104,7 @@ const App = () => {
       ...config,
       rules: config.rules.map((rule) => ({ ...rule })),
       pdfRequirements: { ...pdfDefaults, ...config.pdfRequirements },
+      utcOffset: config.utcOffset || "+03:00",
     });
     setActiveFormat(config.extensions[0] || "");
     setResults([]);
@@ -243,6 +246,7 @@ const App = () => {
         outputDir: destination,
         extensions: draft.extensions,
         pdfRequirements: draft.pdfRequirements,
+        utcOffset: draft.utcOffset || "+03:00",
       });
       setResults(processed);
       const success = processed.filter(
@@ -405,6 +409,22 @@ const App = () => {
                   </div>
                 ))}
               </div>
+            </div>
+
+            <div className="mt-5 border-t border-[#eceef1] pt-4">
+              <label className={labelClass}>
+                Часовой пояс для дат документов
+                <select
+                  value={draft.utcOffset || "+03:00"}
+                  onChange={(event) =>
+                    setDraft({ ...draft, utcOffset: event.target.value })
+                  }
+                  className={inputClass}
+                >
+                  <option value="+03:00">МСК, +03:00</option>
+                  <option value="+05:00">+05:00</option>
+                </select>
+              </label>
             </div>
 
             <div className="mt-5 border-t border-[#eceef1] pt-4">

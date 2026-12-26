@@ -33,6 +33,7 @@ export type Configuration = {
   extensions: string[];
   rules: Rule[];
   pdfRequirements: PdfRequirements;
+  utcOffset?: string;
   updatedAt: string;
 };
 

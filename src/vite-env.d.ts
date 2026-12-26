@@ -23,6 +23,7 @@ declare global {
         outputDir: string;
         extensions: string[];
         pdfRequirements: PdfRequirements;
+        utcOffset: string;
       }) => Promise<ProcessResult[]>;
       revealPath: (path: string) => Promise<void>;
     };

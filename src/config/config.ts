@@ -5,7 +5,7 @@ export const extensionGroups: ExtensionGroup[] = [
     label: "Изображения",
     values: ["jpg", "jpeg", "png", "webp", "tif", "tiff"],
   },
-  { label: "Документы", values: ["pdf"] },
+  { label: "Документы", values: ["pdf", "docx"] },
   { label: "Аудио", values: ["mp3", "flac", "wav", "m4a"] },
   { label: "Видео", values: ["mp4", "mov", "mkv", "avi"] },
 ];
@@ -91,6 +91,26 @@ export const metadataCatalog: MetadataField[] = [
     tag: "ModifyDate",
     formats: ["pdf"],
   },
+  { id: "word-author", label: "Автор", tag: "Author", formats: ["docx"] },
+  {
+    id: "word-organization",
+    label: "Организация",
+    tag: "Company",
+    formats: ["docx"],
+  },
+  {
+    id: "word-created",
+    label: "Создано",
+    tag: "CreateDate",
+    formats: ["docx"],
+  },
+  {
+    id: "word-printed",
+    label: "Напечатано",
+    tag: "LastPrinted",
+    formats: ["docx"],
+  },
+
   {
     id: "audio-title",
     label: "Название",
