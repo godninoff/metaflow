@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import JSZip from "jszip";
 import { exiftool } from "exiftool-vendored";
 import { PDFDocument } from "pdf-lib";
+import { autoUpdater } from "electron-updater";
 
 type Rule = {
   id: string;
@@ -266,6 +267,7 @@ const validatePdf = async (filePath: string, requirements: PdfRequirements) => {
 };
 
 app.whenReady().then(() => {
+  autoUpdater.checkForUpdatesAndNotify();
   ipcMain.handle("data:load", readData);
   ipcMain.handle("data:save", (_event, data) => writeData(data));
   ipcMain.handle("paths:desktop", () => app.getPath("desktop"));
