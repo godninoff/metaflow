@@ -15,3 +15,5 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   shortcutName: MetaFlow
+publish:
+  provider: github
